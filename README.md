@@ -32,6 +32,7 @@ you can add your own notes to — per person and per conversation.
 | If you want to… | Read |
 |---|---|
 | Install it, set the right paths, and try it safely | [docs/SETUP.md](docs/SETUP.md) |
+| Learn how to use it day to day, and what gets saved when | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) |
 | Know exactly what it can and cannot do | [docs/SAFETY.md](docs/SAFETY.md) |
 | See every tool in plain words | [docs/TOOLS.md](docs/TOOLS.md) |
 | Understand or query the statistics | [docs/STATS-DATABASE.md](docs/STATS-DATABASE.md) |

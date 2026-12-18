@@ -4,6 +4,9 @@
 > happen only in a throw-away test folder. (The software has been used on one real mailbox; shared mailboxes,
 > `.pst` archives and non-English Outlook are untested. See [DESIGN.md](DESIGN.md).)
 
+> Once it works, read the [User guide](USER-GUIDE.md): how a triage session goes, and what is saved automatically
+> versus only when you ask.
+
 ## 1. Install
 
 From the project folder (PowerShell):
