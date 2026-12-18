@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Local mail data and logs must never be committed
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.csv
+
+# Personal editor / tool settings
+.claude/settings.local.json
+.vscode/
+.idea/
+.env

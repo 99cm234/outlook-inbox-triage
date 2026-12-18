@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "outlook-inbox-triage": {
+      "command": "C:\\path\\to\\outlook-inbox-triage\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "outlook_inbox_triage"],
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "OUTLOOK_INBOX_TRIAGE_DELETE_FOLDER": "_ToDelete",
+        "OUTLOOK_INBOX_TRIAGE_MAILBOXES": ""
+      }
+    }
+  }
+}
