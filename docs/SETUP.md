@@ -23,22 +23,86 @@ python -m venv .venv
 - For testing, also create `_TriageTest` and a few subfolders (e.g. `_TriageTest/A`, `_TriageTest/B`), and
   copy 3–5 harmless messages into `_TriageTest`. (The code can only move and copy; it cannot create folders.)
 
-## 3. Register with Claude Code
+## 3. Tell Claude Code how to start the server
 
-Edit the path in [examples/mcp.json](../examples/mcp.json) (it contains a placeholder that will not work as
-is), then merge it into your project `.mcp.json`, or run:
+Claude Code starts the server by itself, using a settings file called `.mcp.json` in the project folder
+(the top folder, next to `README.md`). You create that file once. It has no list of mailboxes in it.
 
-```powershell
-claude mcp add outlook-inbox-triage -- <project>\.venv\Scripts\python.exe -m outlook_inbox_triage
+### 3a. Create `.mcp.json`
+
+1. Copy [examples/mcp.json](../examples/mcp.json) to `<project>\.mcp.json`.
+2. Open the copy and change **one** line: the `"command"` value. Put the full path to the `python.exe` inside
+   the `.venv` folder you made in step 1. Example, with the path written in the form JSON needs:
+
+   ```json
+   {
+     "mcpServers": {
+       "outlook-inbox-triage": {
+         "command": "C:\\path\\to\\outlook-inbox-triage\\.venv\\Scripts\\python.exe",
+         "args": ["-m", "outlook_inbox_triage"],
+         "env": {
+           "PYTHONIOENCODING": "utf-8",
+           "OUTLOOK_INBOX_TRIAGE_DELETE_FOLDER": "_ToDelete",
+           "OUTLOOK_INBOX_TRIAGE_MAILBOXES": ""
+         }
+       }
+     }
+   }
+   ```
+
+   Replace `C:\\path\\to\\outlook-inbox-triage` with your real project folder. Each `\` in a Windows path is
+   written as `\\` in JSON. (Forward slashes also work: `C:/path/to/outlook-inbox-triage/.venv/Scripts/python.exe`.)
+
+   Use the full path. Claude Code does not know which folder you were in or which Python you activated.
+
+3. Leave the rest of the file as it is. The lines inside `"env"` are optional settings (see the table below).
+   The defaults are fine for a first try.
+
+### What each line means
+
+| Line | What it does | What to do |
+|---|---|---|
+| `command` | The program that runs the server | Change to your `.venv` `python.exe` (step 2) |
+| `args` | Tells that program to run this project's server | Leave as is |
+| `PYTHONIOENCODING` | Makes sure text such as names with accents displays correctly | Leave as is |
+| `OUTLOOK_INBOX_TRIAGE_DELETE_FOLDER` | The name of the folder where "to delete" mail goes | Leave as `_ToDelete` unless you created a different folder |
+| `OUTLOOK_INBOX_TRIAGE_MAILBOXES` | Optional list of mailboxes the server is allowed to touch | Leave empty to allow any mailbox in your Outlook. See below. |
+
+### Mailboxes
+
+**You do not set your mailbox in this file.** Each time Claude works on mail, it first asks the server for your
+mailboxes (the `list_mailboxes` tool), shows you the names, and asks which one to use. Nothing is chosen for you
+in advance.
+
+If you want to *limit* the server to certain mailboxes, put their names or email addresses in
+`OUTLOOK_INBOX_TRIAGE_MAILBOXES`, separated by commas, for example:
+
+```
+"OUTLOOK_INBOX_TRIAGE_MAILBOXES": "me@yourcompany.com,Team Inbox"
 ```
 
-Use full paths: Claude Code starts the server itself, so it does not know which folder you were in or which
-Python you activated. In JSON, write each backslash twice (`\\`) or use forward slashes. Add `--scope user`
-to `claude mcp add` to make it available in every project, or leave the default to register it for the
-current project only.
+Use the names exactly as `list_mailboxes` shows them. Any mailbox not in the list is refused.
 
-Restart Claude Code so it picks up the server. (After you change the code later, reconnect with `/mcp`.)
-The skills in `.claude/skills/` load automatically when Claude Code is opened in `<project>`; to use them
+### 3b. Alternative: use the command line
+
+Instead of creating the file by hand, you can run this in the project folder. It writes the same `.mcp.json`
+file. Replace `<project>` with your real project folder:
+
+```powershell
+claude mcp add --scope project outlook-inbox-triage -- <project>\.venv\Scripts\python.exe -m outlook_inbox_triage
+```
+
+With this method you cannot set the `env` values from the table above; use the file if you need them.
+
+### 3c. Start it
+
+1. Restart Claude Code, so it reads the new file.
+2. Run `/mcp` in Claude Code. The `outlook-inbox-triage` server should show as connected.
+3. Ask Claude: *"list my Outlook mailboxes."* If your mailboxes appear, setup works.
+
+If you change the code later, reconnect with `/mcp`.
+
+The skills in `.claude/skills/` load automatically when Claude Code is opened in `<project>`. To use them
 elsewhere, copy the two folders (`inbox-triage`, `mail-stats`) into `%USERPROFILE%\.claude\skills\`.
 
 ### Settings (all optional)
