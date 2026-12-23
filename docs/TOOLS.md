@@ -1,6 +1,6 @@
 # Tools, in plain words
 
-These are the only things Claude can do. Every tool that touches mail needs a **mailbox** (its name or its
+These are the only things Claude can do. (The four `review_*` tools exist only if the review folder is switched on.) Every tool that touches mail needs a **mailbox** (its name or its
 email address, as shown by `list_mailboxes`).
 
 A message is identified by its **entry_id** — Outlook's long ID for it. **It changes when the message is
@@ -10,10 +10,10 @@ moved**, so after a move always use the `new_entry_id` the tool gives back.
 
 | Tool | What it does |
 |---|---|
-| `list_mailboxes` | Lists the mailboxes in your Outlook (yours, shared ones, archives) and whether each has the `_ToDelete` holding folder. **Start here.** |
+| `list_mailboxes` | Lists the mailboxes in your Outlook (yours, shared ones, archives) and whether each has the `_ToDelete` holding folder (and, if the review feature is on, the `_ToReview` folder). **Start here.** |
 | `list_folders` | Shows a mailbox's folders with how many messages / unread. |
-| `list_mail` | Lists messages in a folder, newest first. Filters: date range, unread, sender, subject. Sender text matches display name or email address, including internal colleagues. Results show UTC; `since`/`until` are local time. Says `truncated: true` and the dates covered if there are more results. |
-| `read_mail` | Shows one message: who, what, the text (shortened), who it was sent to, attachment names. |
+| `list_mail` | Lists messages in a folder, newest first. Filters: date range, unread, sender, subject. Sender text matches display name or email address, including internal colleagues. Results show UTC; `since`/`until` are local time. Says `truncated: true` and the dates covered if there are more results. Results carry an `untrusted` note: subjects and senders were written by other people. |
+| `read_mail` | Shows one message: who, what, the text (shortened), who it was sent to, attachment names. Also carries the `untrusted` note. |
 
 ## Changing (only these three kinds of change)
 
@@ -31,6 +31,21 @@ folder has that name* (if two do, you get an error listing them rather than a gu
 
 Refused destinations: Deleted Items, Junk, Outbox, Drafts, and anything inside them.
 
+## Writing drafts (only if `OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED=true`)
+
+These write **unsent** emails into the review folder (`_ToReview`) and nowhere else. They can never send. You read
+each item and send it yourself. All take `mailbox` and an optional `run_id`. Full rules and settings:
+[REVIEW-FOLDER.md](REVIEW-FOLDER.md).
+
+| Tool | What it does |
+|---|---|
+| `review_create` | A new unsent message: `to`, optional `cc`, `subject`, `body`, `body_format` (`text` or simple `html`). Plain addresses only; no Bcc. |
+| `review_reply` | An unsent reply (or reply-all) to a message. No recipient argument: Outlook derives them and they are checked. Text goes above the quote. |
+| `review_forward` | An unsent forward to the `to` addresses. Refused if the original has attachments, unless the owner allowed it (`..._ALLOW_FORWARD_ATTACHMENTS`); the result lists them. |
+| `review_edit` | Changes subject, body (`body_mode` required: `replace`/`prepend`/`append`), to, cc of an unsent item in `_ToReview`. Refused for anything else. |
+
+Every result lists the final recipients, subject, folder, sending account and any links in the text (never the body).
+
 ## Statistics (local file; never touches Outlook mail)
 
 | Tool | What it does |
@@ -40,7 +55,7 @@ Refused destinations: Deleted Items, Junk, Outbox, Drafts, and anything inside t
 | `log_scan` | Records the mail currently in a folder in the statistics (changes nothing in Outlook). |
 | `set_contact_info` | Saves **your** notes about a sender: notes, priority, relationship, tags. Creates a new record if the address was never scanned (`record_created: true`). |
 | `set_thread_info` | Saves your notes about a conversation: notes, status, owner. Unknown conversation IDs are created the same way. |
-| `query_stats` | Runs one read-only SELECT against the statistics database. |
+| `query_stats` | Runs one read-only SELECT against the statistics database. Stored subjects and sender names came from email; the result carries the `untrusted` note. |
 | `export_stats_csv` | Writes a table to CSV for editing in Excel. |
 | `import_stats_csv` | Reads hand edits back; only the hand-entry columns are applied. |
 

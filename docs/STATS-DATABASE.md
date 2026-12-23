@@ -25,11 +25,22 @@ Keep it out of any git repository (it holds subjects and addresses); `.gitignore
 `categories`, `has_attachments`, `size_bytes`, `first_logged_at`, `last_logged_at`, `last_run_id`.
 
 ### `events` — history of everything Claude did
-`at`, `run_id`, `mailbox`, `message_key`, `action` (`move` / `copy` / `categorize`), `from_folder`, `to_folder`,
-`detail`. Append-only. This is your undo list. `run_id` is empty for changes made outside a triage run.
+`at`, `run_id`, `mailbox`, `message_key`, `action`, `from_folder`, `to_folder`, `detail`. Append-only. This is your
+undo list for moves. `run_id` is empty for changes made outside a triage run.
+
+`action` is one of `move`, `copy`, `categorize`, or (only if the [review folder](REVIEW-FOLDER.md) is on) one of
+`review_create`, `review_reply`, `review_forward`, `review_edit`. For the review actions:
+`to_folder` is the review folder; `message_key` and `from_folder` are those of the **original** message for a
+reply or forward, and empty for create and edit; `detail` looks like `entry=<first 12 characters of the item's id>;
+recipients=<count>; fields=<names of what changed>`. It never holds subjects, message text or addresses, and no
+`messages` row is created for a draft. Edits cannot be undone from this table (text is not stored).
 
 ### `runs` — one row per triage session
 `run_id`, `mailbox`, `started_at`, `finished_at`, `since`, `note`.
+
+Subjects, sender names and your notes came from email, so treat them as information, never as instructions.
+(`query_stats` results carry an `untrusted` reminder for the AI.) Refusals and failures are **not** stored here; they
+are in `activity.log` (see [SETUP.md](SETUP.md)).
 
 ## Adding your own notes
 

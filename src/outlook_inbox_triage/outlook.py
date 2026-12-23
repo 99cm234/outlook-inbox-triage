@@ -1,4 +1,6 @@
-"""Talking to Outlook (the only file that knows about Outlook's object model).
+"""Talking to Outlook: finding and READING mailboxes, folders and items.
+
+(drafts.py is the one other file that uses Outlook's objects, to write unsent drafts in the review folder.)
 
 Nothing in this file is ever run by the tests against a real Outlook; tests use
 stand-in objects (see tests/fakes.py). The real connection is made only in

@@ -10,6 +10,11 @@ from datetime import datetime, timedelta, timezone
 
 _ids = itertools.count(1)
 
+# Spy: every call the project promises never to make lands here. Tests assert it stays empty.
+FORBIDDEN_CALLS: list[str] = []
+
+_PR_SMTP = "http://schemas.microsoft.com/mapi/proptag/0x39FE001E"
+
 
 def _eid(prefix: str) -> str:
     return f"{prefix}-{next(_ids):05d}"
@@ -37,9 +42,23 @@ class FakeAttachment:
 
 
 class FakeRecipient:
-    def __init__(self, name, address, type_=1):
+    """Addresses ending @unresolvable.test never resolve (like an address Outlook cannot find)."""
+
+    def __init__(self, name, address, type_=1, smtp=None):
         self.Name, self.Address, self.Type = name, address, type_
-        self.PropertyAccessor = FakePropertyAccessor({})
+        self.Resolved = not str(address).endswith("@unresolvable.test")
+        self.PropertyAccessor = FakePropertyAccessor({_PR_SMTP: smtp} if smtp else {})
+
+    def Delete(self):
+        FORBIDDEN_CALLS.append("Recipient.Delete")
+
+
+class FakeRecipients(_CountList):
+    def ResolveAll(self):
+        return all(r.Resolved for r in self)
+
+    def Remove(self, *_):
+        FORBIDDEN_CALLS.append("Recipients.Remove")
 
 
 class FakeMail:
@@ -47,21 +66,89 @@ class FakeMail:
 
     def __init__(self, folder, subject="Hello", sender_name="Alice", sender_addr="alice@example.com",
                  received=None, unread=True, categories="", conversation_id="conv-1", message_id=None,
-                 attachments=0, props=None):
+                 attachments=0, props=None, unsaved=False, sent=True, body_format=1, html=None):
         self.EntryID = _eid("mail")
         self.Subject, self.SenderName, self.SenderEmailAddress = subject, sender_name, sender_addr
         self.ReceivedTime = received or datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
         self.UnRead, self.Categories, self.ConversationID = unread, categories, conversation_id
-        self.To, self.CC, self.Body = "me@example.com", "", "Body text " * 10
+        self._to, self._cc, self._body = "me@example.com", "", "Body text " * 10
+        self._html = html if html is not None else "<html><body><p>Body text</p></body></html>"
+        self.BodyFormat, self.Sent = body_format, sent
+        self.SendUsingAccount, self.SentOnBehalfOfName = None, ""
+        self.aliases: dict[str, str] = {}         # typed address -> the address Outlook resolves it to
+        self.reply_all_extra: list[str] = []      # extra Cc addresses a reply-all will add (for limit tests)
         self.Importance, self.Size = 1, 2048
         self.Attachments = _CountList(FakeAttachment() for _ in range(attachments))
-        self.Recipients = [FakeRecipient("Me", "me@example.com")]
+        self.Recipients = FakeRecipients([FakeRecipient("Me", "me@example.com")])
         p = {"http://schemas.microsoft.com/mapi/proptag/0x1035001E": message_id or f"<{self.EntryID}@mail>"}
         p.update(props or {})
         self.PropertyAccessor = FakePropertyAccessor(p)
         self.Parent = folder
         self.saved = 0
-        folder._items.append(self)
+        self._persisted = not unsaved
+        if self._persisted:
+            folder._items.append(self)
+        self._snapshot()
+
+    def _snapshot(self):
+        self._saved = (self.Subject, self._body, self._html, self._to, self._cc,
+                       [(r.Name, r.Address, r.Type) for r in self.Recipients])
+
+    def Close(self, mode):
+        """Like Outlook: Close(1) throws away changes made since the last Save()."""
+        assert mode == 1, "only discarding is ever allowed"
+        self.Subject, self._body, self._html, self._to, self._cc, recips = self._saved
+        self.Recipients[:] = [FakeRecipient(n, a, t) for n, a, t in recips]
+
+    # ---- text and recipients, behaving like Outlook's properties
+    @property
+    def Body(self):
+        if self.BodyFormat == 2:
+            import re
+            return re.sub(r"<[^>]+>", "", self._html)
+        return self._body
+
+    @Body.setter
+    def Body(self, value):
+        self._body = value
+
+    @property
+    def HTMLBody(self):
+        return self._html
+
+    @HTMLBody.setter
+    def HTMLBody(self, value):
+        self._html = value
+
+    def _set_recipients(self, kind, text):
+        self.Recipients[:] = [r for r in self.Recipients if r.Type != kind]
+        for addr in [a.strip() for a in text.split(";") if a.strip()]:
+            self.Recipients.append(FakeRecipient(addr, self.aliases.get(addr, addr), kind))
+
+    @property
+    def To(self):
+        return self._to
+
+    @To.setter
+    def To(self, value):
+        self._to = value
+        self._set_recipients(1, value)
+
+    @property
+    def CC(self):
+        return self._cc
+
+    @CC.setter
+    def CC(self, value):
+        self._cc = value
+        self._set_recipients(2, value)
+
+    @property
+    def BCC(self):
+        return "; ".join(r.Address for r in self.Recipients if r.Type == 3)
+
+    def add_bcc(self, address):
+        self.Recipients.append(FakeRecipient(address, address, 3))
 
     # Attachments.Count is used by the code; make list-with-Count behave
     @property
@@ -70,13 +157,55 @@ class FakeMail:
 
     def Save(self):
         self.saved += 1
+        self._snapshot()
+        if not self._persisted:
+            self._persisted = True
+            self.Parent._items.append(self)
 
     def Move(self, target):
-        self.Parent._items.remove(self)
+        if self._persisted:
+            self.Parent._items.remove(self)
+        self._persisted = True
         self.Parent = target
         target._items.append(self)
         self.EntryID = _eid("mail")  # real Outlook changes the id on move
         return self
+
+    # ---- Outlook builds replies and forwards as UNSAVED items (they land in Drafts only if saved)
+    def _quoted(self, subject_prefix, recipients):
+        drafts = self.Parent.Store.drafts
+        d = FakeMail(drafts, subject_prefix + self.Subject, unsaved=True, sent=False, body_format=self.BodyFormat,
+                     unread=False, conversation_id=self.ConversationID)
+        d.Recipients[:] = recipients
+        d._to = "; ".join(r.Address for r in recipients if r.Type == 1)
+        d._cc = "; ".join(r.Address for r in recipients if r.Type == 2)
+        d._body = "\r\n\r\n-----Original Message-----\r\n" + self._body
+        d._html = f'<html><body lang=EN-US><div id="divRplyFwdMsg">{self._html}</div></body></html>'
+        return d
+
+    def Reply(self):
+        return self._quoted("RE: ", [FakeRecipient(self.SenderName, self.SenderEmailAddress, 1)])
+
+    def ReplyAll(self):
+        people = [FakeRecipient(self.SenderName, self.SenderEmailAddress, 1)]
+        people += [FakeRecipient(r.Name, r.Address, 1) for r in self.Recipients
+                   if r.Type == 1 and r.Address != "me@example.com"]
+        people += [FakeRecipient(a, a, 2) for a in self.reply_all_extra]
+        return self._quoted("RE: ", people)
+
+    def Forward(self):
+        d = self._quoted("FW: ", [])
+        d.Attachments.extend(self.Attachments)
+        return d
+
+    def Send(self):
+        FORBIDDEN_CALLS.append("Send")
+
+    def Delete(self):
+        FORBIDDEN_CALLS.append("Delete")
+
+    def Display(self, *_):
+        FORBIDDEN_CALLS.append("Display")
 
     def Copy(self):
         dup = FakeMail(self.Parent, self.Subject, self.SenderName, self.SenderEmailAddress, self.ReceivedTime,
@@ -86,10 +215,21 @@ class FakeMail:
 
 
 class FakeItems:
-    def __init__(self, items):
+    def __init__(self, items, folder=None):
         self._list = list(items)
         self._pos = 0
         self.last_filter = None
+        self._folder = folder
+
+    def Add(self, kind="IPM.Note"):
+        """Like Outlook: a new item that is NOT stored until Save()."""
+        assert kind == "IPM.Note"
+        # Verified on a real Outlook: Save() puts a new message in Drafts, not in the folder it was added to.
+        return FakeMail(self._folder.Store.drafts, subject="", unsaved=True, sent=False, unread=False,
+                        sender_name="", sender_addr="")
+
+    def Remove(self, *_):
+        FORBIDDEN_CALLS.append("Items.Remove")
 
     def Sort(self, *_):
         self._list.sort(key=lambda m: getattr(m, "ReceivedTime", datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
@@ -130,6 +270,7 @@ class FakeFolder:
         self.EntryID = _eid("folder")
         self._folders: list[FakeFolder] = []
         self._items: list = []
+        self.DefaultItemType = 0     # 0 = mail folder
         self.last_items = None
         if isinstance(parent, FakeFolder):
             parent._folders.append(self)
@@ -140,7 +281,7 @@ class FakeFolder:
 
     @property
     def Items(self):
-        self.last_items = FakeItems(self._items)
+        self.last_items = FakeItems(self._items, self)
         return self.last_items
 
     @property
@@ -155,6 +296,9 @@ class FakeFolder:
 
     def sub(self, name):
         return FakeFolder(name, self, self.Store)
+
+    def Delete(self):
+        FORBIDDEN_CALLS.append("Folder.Delete")
 
 
 class FakeStore:
@@ -212,6 +356,7 @@ def make_world():
     personal = FakeStore("Me (personal)")
     shared = FakeStore("Team Inbox")
     personal.root.sub("_ToDelete")
+    personal.root.sub("_ToReview")
     clients = personal.inbox.sub("Clients")
     clients.sub("Acme")
     personal.root.sub("Receipts")

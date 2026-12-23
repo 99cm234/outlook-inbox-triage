@@ -1,10 +1,11 @@
 """The safety rules. Everything that decides "is this allowed?" lives here.
 
 Why a separate file: so a person (or Claude) can read this one short file and
-know exactly what the server will refuse to do.
+know exactly what the server will refuse to do. (The rules for the review folder, where Claude may write
+unsent drafts, are in review_guard.py.)
 
-The big rule is simple: this server never destroys mail. It has no delete tool
-at all. On top of that, mail may not be moved into places where Outlook
+The big rule is simple: this server never destroys mail and never sends it. It has no delete tool
+and no send code at all. On top of that, mail may not be moved into places where Outlook
 removes it automatically or where it would be sent (Deleted Items, Junk,
 Outbox, Drafts). "To delete" mail goes to an ordinary folder that you empty
 yourself (default name: _ToDelete).

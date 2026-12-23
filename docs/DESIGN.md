@@ -4,7 +4,8 @@ For future maintainers (human or AI). Plain language where possible.
 
 ## Goals
 1. Let Claude help with a **daily, human-supervised** inbox sort through the Outlook desktop program.
-2. Be **unable** to send, delete, or change rules — only read, move, copy, categorize.
+2. Be **unable** to send, delete, or change rules — only read, move, copy, categorize (and, optionally, write
+   *unsent* drafts in one review folder; see below).
 3. Work with **any mailbox** in the Outlook profile; the user chooses.
 4. Keep **statistics** that can be annotated by hand per contact / per conversation, and reused by future skills.
 
@@ -49,6 +50,25 @@ codebase also makes "nothing dangerous in here" provable by search (`tests/test_
 - **Select by search, not by ID, for big groups.** `apply_to_matching` lets Claude say "everything from X" without
   handling long message IDs. It always previews first, and the real run must repeat the approved count, so the set
   cannot change between approval and action. It adds no new capability: it uses the same per-message checks.
+- **The review folder (`_ToReview`) is a second holding folder, like `_ToDelete`.** Claude may create and edit
+  unsent mail there; the human sends or discards. Agreed with the project owner; `SAFETY.md`, `test_safety.py`
+  and `CLAUDE.md` were changed together with the code. Choices worth knowing:
+  - *One file may write.* Composing mail is allowed in `drafts.py` only, and `drafts.py` has **no rules**: every
+    allow/deny decision is in `review_guard.py` (folder, item, recipients, text, HTML). Tripwires enforce both.
+  - *Nothing is saved until every check passed*, so a refusal leaves nothing behind. Reply and forward use
+    Outlook's own `Reply`/`Forward` (correct quote and threading); the recipient check runs on Outlook's own
+    unsaved result before `Save()`.
+  - *No Bcc, no attachments, no send, no delete*, a recipient cap, optional domain allow-list, plain-address-only
+    input (so a name or list can never expand past the cap).
+  - *Off by default* (`OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED`); when off the tools are not registered at all.
+  - *HTML from Claude is rebuilt from an allow-list* by `review_guard.sanitize_html` (stdlib parser; refuses rather
+    than strips, so Claude can fix it). No images/styles/forms: remote content is how data leaks out.
+  - *Recipients are set as plain address text* (`To`/`CC`), then `Recipients.ResolveAll()`; the addresses Outlook
+    resolved are read back and re-checked. (No `Recipient.Type` assignment exists anywhere; that is how a Bcc
+    would be made, and a tripwire bans it.)
+  - *Untrusted-text notes* (`untrusted` in `list_mail`/`read_mail`/`query_stats` results) are advice to the AI, not enforcement.
+  - *Every refusal or failure of every tool is logged* (`REFUSED`/`FAILED` lines in `activity.log`); successful
+    drafts write one log line and one `events` row (no `messages` row, no text, no addresses).
 - **MCP library compatibility**: v2 renamed `FastMCP` → `MCPServer`; `server.py` accepts either.
 
 ## Verified on a real Outlook
@@ -95,9 +115,46 @@ These need a setup the project owner did not have. Please confirm, and move each
 5. **Cached mode**: shared mailboxes that are not cached locally may be slow.
 6. **Allowed-mailbox list** (`OUTLOOK_INBOX_TRIAGE_MAILBOXES`) is only covered by the automated tests, not on a real setup.
 
-## Ideas not built (on purpose, for now)
-- Mark read/unread, flags (non-destructive; easy to add — update safety tests/docs first).
-- Creating folders (a new capability; ask first).
-- Attachment names are shown; saving attachments is not supported.
-- Learning sort rules from the `events` history (the data is there for a future skill).
-- Calendar/contacts: out of scope.
+## Review folder: live verification (classic Outlook, Exchange, 2026-12-23)
+The feature ships **switched off** (`review_enabled` defaults to `false` in `config.py`). Checked live in `_TriageTest`
+and `_ToReview`, using only the owner's own address and colleagues' addresses on items that were never sent.
+
+**Verified, and what it changed**
+- A new message saved with `Items.Add` + `Save()` lands in **Drafts**, not in the folder it was added to. `create` now
+  saves and then moves it into the review folder (as reply/forward do); Drafts stays empty afterwards.
+- `Reply()` / `ReplyAll()` / `Forward()` → `Save()` → `Move()` work: quote and threading intact, text above the quote,
+  nothing left in Drafts. The unsaved item leaves nothing behind when refused before saving.
+- Internal Exchange recipients read back as real SMTP addresses (for example `colleague@yourcompany.com`). `Sent` is false for drafts and
+  true for received mail (a received copy in the review folder is refused for edit). No security pop-ups appeared.
+- Assigning `To` replaces only To and `CC` only Cc; an edit that changes only one leaves the other alone.
+- **A refused edit used to leave the unsaved change in Outlook's memory** (a read-back showed it, though a restart showed
+  it had never been stored). Fixed: limits are judged on the requested addresses before anything is assigned, and any
+  failure discards with `Close(olDiscard)` (the only `Close` the tripwires allow).
+- **Outlook accepts any well-formed SMTP address**, even a nonexistent one, so `ResolveAll` does not catch typos. The
+  recipient cap and the domain list are the real limits; `docs/REVIEW-FOLDER.md` says so.
+- Refusals confirmed: forward with an attachment, 11 recipients (create and edit), display-name recipient, edit of a
+  message outside the review folder, edit of received mail in the review folder, `replace` on a reply, `<img>`, an
+  entity-obfuscated `javascript:` link.
+- HTML (headings, lists, table, `mailto`/`https` links) renders; the result's `links` list reports every link.
+- A forward of a message with an attachment is refused by default; with `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS=true`
+  the draft carries the attachment and the result's `attachments` list matches it (name and size checked).
+- Bcc and Rich Text items are refused for edit. A review folder configured as Drafts, Inbox or Sent Items is refused
+  and nothing is created in them.
+- New messages follow the compose default (checked with screenshots): with **Plain Text** a `text` body is a plain item
+  (literal `<b>` and `&` kept) and an `html` body switches the empty new item to HTML; with **Rich Text** a `text` body
+  comes out as an editable HTML item.
+- Audit: one `activity.log` line and one `events` row per success; a `REFUSED`/`FAILED` line for each refusal; no body
+  text or recipient addresses in either.
+
+- Reply-all with `ALLOWED_DOMAINS` excluding the thread's participants: refused with "Nothing was saved"; Drafts and
+  `_ToReview` stayed empty.
+- Discard after assignment (throwaway COM script, no Save): after setting To, CC and Subject in memory,
+  `Close(olDiscard)` followed by a fresh `GetItemFromID` returned the original item. Caveat: while the caller still
+  holds a reference to the first item object, Outlook hands back that same object with the changes still in it. The
+  stored item is never affected, so this matters only to a caller that re-reads in the same process.
+
+**Still to check live**
+1. Sending account on a **shared mailbox** (`from_account` is always empty on a personal mailbox).
+2. `Folder.DefaultItemType` on shared mailboxes.
+3. A reply-all that exceeds the cap on Outlook's own result with the domain list empty (the early check normally
+   catches it first; the refusal path itself is covered above).

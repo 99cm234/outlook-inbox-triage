@@ -23,6 +23,9 @@ python -m venv .venv
 - Leave Outlook **open** while you use this. The server attaches to the running Outlook and will not start it.
 - In **each mailbox you plan to sort**, create a normal top-level folder named `_ToDelete`
   (right-click the mailbox name → New Folder). This is where "to delete" mail is parked. You empty it yourself.
+- **Optional:** to let Claude write unsent drafts for you to review and send, also create a folder named
+  `_ToReview` in each mailbox where you want that, and switch the feature on (see
+  [REVIEW-FOLDER.md](REVIEW-FOLDER.md)). It is off until you do both.
 - For testing, also create `_TriageTest` and a few subfolders (e.g. `_TriageTest/A`, `_TriageTest/B`), and
   copy 3–5 harmless messages into `_TriageTest`. (The code can only move and copy; it cannot create folders.)
 
@@ -106,7 +109,7 @@ With this method you cannot set the `env` values from the table above; use the f
 If you change the code later, reconnect with `/mcp`.
 
 The skills in `.claude/skills/` load automatically when Claude Code is opened in `<project>`. To use them
-elsewhere, copy the two folders (`inbox-triage`, `mail-stats`) into `%USERPROFILE%\.claude\skills\`.
+elsewhere, copy the three folders (`inbox-triage`, `mail-stats`, `draft-for-review`) into `%USERPROFILE%\.claude\skills\`.
 
 ### Settings (all optional)
 
@@ -119,11 +122,20 @@ Set these in the `env` block of the registration.
 | `OUTLOOK_INBOX_TRIAGE_DB` | `%USERPROFILE%\OutlookTriage\triage.db` | Where statistics are kept |
 | `OUTLOOK_INBOX_TRIAGE_LOG_DIR` | `%LOCALAPPDATA%\outlook-triage-mcp` | Where the activity log goes |
 | `OUTLOOK_INBOX_TRIAGE_MAX_BATCH` | `200` | Most actions allowed in one `apply_plan` or `apply_to_matching` |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED` | `false` | Switches on the four `review_*` tools that write unsent drafts into `_ToReview`. Off by default. |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_FOLDER` | `_ToReview` | Name of the folder for drafts |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_RECIPIENTS` | `10` | Most different To + Cc addresses on one draft |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_BODY` | `20000` | Most characters of text Claude may supply in one call |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOWED_DOMAINS` | *(empty = any)* | Comma-separated domains; if set, every draft recipient must be in one |
+| `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS` | `false` | Let `review_forward` forward messages that have attachments (they travel with the forward) |
+
+The six `REVIEW_` settings are explained, with the reasons for each default, in [REVIEW-FOLDER.md](REVIEW-FOLDER.md).
+A bad value (for example `REVIEW_ENABLED=maybe`, or a non-number for a limit) stops the server from starting and names the setting.
 
 These names were `OUTLOOK_TRIAGE_*` before the project was renamed to outlook-inbox-triage. The server refuses to start while an old name is set, and says which new name to use. The statistics database and the activity log keep their old locations, so existing data is not lost.
 
 **Recommended:** in Claude Code, do *not* pre-approve the change tools (`move_mail`, `copy_mail`,
-`set_categories`, `apply_plan`, `apply_to_matching`) so you get a prompt each time. Reading tools are fine to pre-approve.
+`set_categories`, `apply_plan`, `apply_to_matching`, and the `review_*` tools if you switch them on) so you get a prompt each time. Reading tools are fine to pre-approve.
 
 ## Paths
 
@@ -172,5 +184,5 @@ Do these in order. Stop and tell Claude (or a developer) if anything surprises y
 | `MAILBOX_NOT_FOUND` | Use a name or address exactly as `list_mailboxes` shows. |
 | `FOLDER_AMBIGUOUS` | Two folders share that name; use a path like `Inbox/Clients/Acme`. |
 | `ENTRY_ID_INVALID` | The message moved since it was listed; list again or use the `new_entry_id`. |
-| `REFUSED` | A safety rule did its job. See [SAFETY.md](SAFETY.md). |
+| `REFUSED` | A safety rule did its job. See [SAFETY.md](SAFETY.md). Every refusal and failure is also written to `activity.log`. |
 | Security prompts every time | Outlook's "programmatic access" protection. Options: Outlook → File → Options → Trust Center → Trust Center Settings → Programmatic Access (needs antivirus status "Valid"), or ask IT. The `outlook-desktop-mcp` project on GitHub (by Aanerud) describes a registry policy for this; on a managed work PC, ask IT before changing registry settings. |

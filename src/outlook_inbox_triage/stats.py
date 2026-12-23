@@ -6,7 +6,7 @@ with it). Never message bodies or attachments.
 Tables (see docs/STATS-DATABASE.md for the plain-English tour):
   runs      one row per triage session
   messages  one row per email we have seen (its latest known state)
-  events    append-only history: every move / copy / category change
+  events    append-only history: every move / copy / category change / review draft
   contacts  one row per sender address   <- has columns YOU fill in by hand
   threads   one row per conversation     <- has columns YOU fill in by hand
 
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
     run_id INTEGER,
     mailbox TEXT NOT NULL,
     message_key TEXT,
-    action TEXT NOT NULL,          -- move | copy | categorize
+    action TEXT NOT NULL,          -- move | copy | categorize | review_create | review_reply | review_reply_all | review_forward | review_edit
     from_folder TEXT,
     to_folder TEXT,
     detail TEXT
@@ -221,6 +221,20 @@ def record_event(conn, mailbox: str, run_id: int | None, action: str, before: di
          to_folder or (state or {}).get("folder"), detail))
     _refresh_aggregates(conn, {s for s in [state.get("sender_smtp")] if s},
                         {c for c in [state.get("conversation_id")] if c})
+    conn.commit()
+
+
+def record_review_event(conn, mailbox: str, run_id: int | None, action: str, folder: str | None,
+                        original_message_key: str | None = None, from_folder: str | None = None,
+                        detail: str | None = None) -> None:
+    """Remember a draft written in the review folder. Only the events table: no messages row, no rollups.
+
+    `detail` must be non-content text (entry-id prefix, recipient count, field NAMES) - never subject,
+    body or addresses. create/edit have no original message, so their message_key is NULL."""
+    conn.execute(
+        "INSERT INTO events(at, run_id, mailbox, message_key, action, from_folder, to_folder, detail) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (now(), run_id, mailbox, original_message_key, action, from_folder, folder, detail))
     conn.commit()
 
 

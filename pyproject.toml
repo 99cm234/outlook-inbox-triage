@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "outlook-inbox-triage"
 version = "0.1.0"
-description = "A safe, local MCP server for sorting Outlook mail: read, move, copy and categorize only. No send, no delete, no rules."
+description = "A safe, local MCP server for sorting Outlook mail: read, move, copy and categorize, plus unsent drafts in one review folder. No send, no delete, no rules."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"

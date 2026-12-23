@@ -10,6 +10,8 @@ from outlook_inbox_triage.config import Config
 from outlook_inbox_triage.outlook import Session
 from tests.fakes import FakeMail, days_ago
 
+# The four review_* tools are deliberately not listed here: they exist only when review is enabled, so
+# tests/test_review_server.py checks them on a fresh server via server.register_review_tools.
 EXPECTED_TOOLS = {
     "list_mailboxes", "list_folders", "list_mail", "read_mail",
     "move_mail", "copy_mail", "set_categories", "apply_plan", "apply_to_matching",

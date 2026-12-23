@@ -19,3 +19,6 @@ dist/
 .vscode/
 .idea/
 .env
+
+# Local MCP registration (holds your own paths)
+.mcp.json

@@ -1,4 +1,5 @@
-"""The three things this server is allowed to CHANGE: move, copy, and categories.
+"""The three things this server is allowed to CHANGE in existing mail: move, copy, and categories.
+(Writing unsent drafts in the review folder is separate: see drafts.py.)
 
 Each function checks the safety rules (guard.py) BEFORE touching anything.
 """

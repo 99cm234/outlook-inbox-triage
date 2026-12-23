@@ -27,6 +27,57 @@ class Config:
     )
     # Safety cap on how many messages one call may list or change.
     max_batch: int = 200
+    # ---- the review folder (see docs/REVIEW-FOLDER.md) ----
+    # Off switch. While False, the four review_* tools do not exist and drafts.py refuses to run.
+    review_enabled: bool = False
+    # Folder where Claude may create and edit unsent emails for you to read and send by hand.
+    review_folder: str = "_ToReview"
+    # Most distinct To + Cc addresses on one item.
+    review_max_recipients: int = 10
+    # Most characters of text Claude may supply in one call.
+    review_max_body: int = 20000
+    # If non-empty, every recipient must be in one of these domains (exact match, e.g. "yourcompany.com").
+    review_allowed_domains: frozenset[str] = frozenset()
+    # Forwarding a message that has attachments carries them along (Outlook's own forward; this server adds none).
+    # Refused unless you turn this on.
+    review_allow_forward_attachments: bool = False
+
+
+def _int_setting(env, name: str, default: int, minimum: int = 1) -> int:
+    raw = str(env.get(name, "")).strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise TriageError(f"The setting {name} must be a whole number, but it is {raw!r}.") from None
+    if value < minimum:
+        raise TriageError(f"The setting {name} must be at least {minimum}, but it is {value}.")
+    return value
+
+
+def _bool_setting(env, name: str, default: bool) -> bool:
+    raw = str(env.get(name, "")).strip().lower()
+    if not raw:
+        return default
+    if raw in ("true", "1", "yes"):
+        return True
+    if raw in ("false", "0", "no"):
+        return False
+    raise TriageError(f"The setting {name} must be true or false, but it is {raw!r}.")
+
+
+def _domains_setting(env, name: str) -> frozenset[str]:
+    out = set()
+    for part in str(env.get(name, "")).split(","):
+        d = part.strip().lower().lstrip("@")
+        if not d:
+            continue
+        if "@" in d or any(c.isspace() for c in d) or "." not in d:
+            raise TriageError(f"The setting {name} must be a comma-separated list of domains like "
+                              f"'example.com', but it contains {part.strip()!r}.")
+        out.add(d)
+    return frozenset(out)
 
 
 def load_config(env: dict | None = None) -> Config:
@@ -50,5 +101,12 @@ def load_config(env: dict | None = None) -> Config:
         delete_folder=env.get("OUTLOOK_INBOX_TRIAGE_DELETE_FOLDER", base.delete_folder).strip() or base.delete_folder,
         allowed_mailboxes=allowed,
         log_dir=Path(env["OUTLOOK_INBOX_TRIAGE_LOG_DIR"]) if env.get("OUTLOOK_INBOX_TRIAGE_LOG_DIR") else base.log_dir,
-        max_batch=int(env.get("OUTLOOK_INBOX_TRIAGE_MAX_BATCH", base.max_batch)),
+        max_batch=_int_setting(env, "OUTLOOK_INBOX_TRIAGE_MAX_BATCH", base.max_batch),
+        review_enabled=_bool_setting(env, "OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED", base.review_enabled),
+        review_folder=env.get("OUTLOOK_INBOX_TRIAGE_REVIEW_FOLDER", base.review_folder).strip() or base.review_folder,
+        review_max_recipients=_int_setting(env, "OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_RECIPIENTS", base.review_max_recipients),
+        review_max_body=_int_setting(env, "OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_BODY", base.review_max_body),
+        review_allowed_domains=_domains_setting(env, "OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOWED_DOMAINS"),
+        review_allow_forward_attachments=_bool_setting(
+            env, "OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS", base.review_allow_forward_attachments),
     )

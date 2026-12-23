@@ -140,3 +140,17 @@ def test_import_needs_key_column_and_known_table(db, tmp_path):
 def test_database_holds_no_message_bodies(db):
     cols = {r[1] for t in ("messages", "events") for r in db.execute(f"PRAGMA table_info({t})")}
     assert not ({"body", "html", "attachment"} & cols)
+
+
+def test_review_events_are_events_only_and_counted_by_finish_run(db):
+    rid = stats.start_run(db, "Me")
+    stats.record_review_event(db, "Me", rid, "review_create", "\\\\Me\\_ToReview", detail="entry=abc; recipients=2")
+    stats.record_review_event(db, "Me", rid, "review_reply", "\\\\Me\\_ToReview", original_message_key="<k@x>",
+                              from_folder="\\\\Me\\Inbox", detail="entry=def; recipients=1")
+    assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
+    rows = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY event_id")]
+    assert rows[0]["message_key"] is None and rows[1]["message_key"] == "<k@x>" and rows[1]["from_folder"].endswith("Inbox")
+    summary = stats.finish_run(db, rid)
+    assert summary["actions"] == {"review_create": 1, "review_reply": 1}
+    assert summary["top_destination_folders"] == [] and summary["top_senders"] == []
