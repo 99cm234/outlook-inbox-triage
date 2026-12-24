@@ -46,6 +46,11 @@ codebase also makes "nothing dangerous in here" provable by search (`tests/test_
 - **One Outlook thread** (`comworker.py`): Outlook automation must be used from the thread that started it.
 - **Won't launch Outlook**: attach to a running one only.
 - **"Delete" = move to a holding folder** the human empties.
+- **Folders are a sandbox, not a free-for-all.** `create_folder` / `move_folder` (opt-in) work only inside the two
+  holding folders and what is inside them; the holding folders themselves can never be moved, so settings and the
+  user's rules never point at something Claude moved. Policy in `folder_guard.py`, the only Outlook calls
+  (`Folders.Add`, `MoveTo`) in `folders.py`; tripwires enforce both. Cross-root moves are allowed; unsent drafts in the
+  moved tree need the human's confirmation (`confirm_unsent`). No delete, no rename.
 - **Tool results are JSON text** with `error` keys instead of exceptions, so Claude can read and react to them.
 - **Select by search, not by ID, for big groups.** `apply_to_matching` lets Claude say "everything from X" without
   handling long message IDs. It always previews first, and the real run must repeat the approved count, so the set
@@ -99,6 +104,24 @@ prove Outlook behaviour, so keep these facts in mind when changing `outlook.py`.
 **Other**
 - `CoInitialize` on the worker thread works with the MCP server's event loop.
 - No security pop-ups appeared on the developer's PC. They may appear on other computers (see [SETUP.md](SETUP.md)).
+
+## Folders: live verification (classic Outlook, Exchange, 2026-12-24)
+Tested in a scratch folder (`_TriageTest`, temporarily set as the review folder, so it was a sandbox root):
+- **Verified:** `Folders.Add(name, 6)` makes a mail folder at once (also nested); mail moves into it with the normal
+  `move_mail`; `MoveTo` carries the folder with its message and subfolder (within a root, and from `_TriageTest` to
+  `_ToDelete`); refusals for Inbox, Deleted Items, Archive, a working folder itself, and a bad name; a folder holding
+  an unsent draft is refused until `confirm_unsent` (draft seen as unsent).
+- **Found live, fixed:** for a moment after `MoveTo` (which returns nothing) Outlook shows the move neither in
+  `destination.Folders` nor in the moved folder's own `Parent`, though it has happened (a later call sees it). The
+  code now looks, waits up to 5 seconds (0.25 s steps) and looks again, and only then reports a warning. The tests
+  cover a late-appearing and a never-appearing move.
+- **Verified:** a folder's EntryID does **not** change when it moves (the id after the move equals the id from
+  creation). The tools still re-read it, and the fake changes it on purpose, so nothing depends on this.
+- **Found live, by design:** a bare folder name that exists twice (here an empty `Deleted Items\_TriageTest` next to the
+  real one) makes the working-folder lookup refuse with `FOLDER_AMBIGUOUS`, so folder tools stop until the duplicate is
+  removed by hand. Fail-safe, but worth knowing when choosing folder names.
+- **Not yet verified:** the `confirm_unsent=true` path and the size limits on real Outlook (unit-tested only); cached-mode counts; shared mailboxes;
+  `Item.Sent` on every kind of received item.
 
 ## Not yet verified
 These need a setup the project owner did not have. Please confirm, and move each item up to the list above when done.

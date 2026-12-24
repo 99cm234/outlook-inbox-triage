@@ -46,6 +46,17 @@ each item and send it yourself. All take `mailbox` and an optional `run_id`. Ful
 
 Every result lists the final recipients, subject, folder, sending account and any links in the text (never the body).
 
+## Folders (only if `OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED=true`)
+
+These make and move **folders** inside `_ToReview` and `_ToDelete` (and folders within them) and nowhere else, to group
+sorted mail for review. They cannot delete or rename folders. Both take `mailbox` and an optional `run_id`. Full rules
+and limits: [FOLDERS.md](FOLDERS.md).
+
+| Tool | What it does |
+|---|---|
+| `create_folder` | `parent` (e.g. `_ToReview`) and `name`: makes one new mail folder. Refused outside the two working folders, for a bad or duplicate name, or past the depth / count limits. |
+| `move_folder` | `folder` and `new_parent`: moves the folder with its mail and sub-folders. Refused above the message / sub-folder / depth limits. If it holds unsent drafts it is refused until the user agrees and `confirm_unsent=true` is passed. |
+
 ## Statistics (local file; never touches Outlook mail)
 
 | Tool | What it does |

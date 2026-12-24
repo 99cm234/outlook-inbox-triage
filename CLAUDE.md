@@ -8,8 +8,11 @@ It talks to **classic Outlook on Windows** through COM (via `pywin32`). It is de
 - ALLOWED, only when `OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED` is true (off by default): create and edit **unsent**
   messages (new, reply, forward) in the review folder (default `_ToReview`), and nowhere else. The human reads
   each item and sends or deletes it by hand. See `docs/REVIEW-FOLDER.md`.
+- ALLOWED, only when `OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED` is true (off by default): **create and move folders**, only
+  inside the delete folder and the review folder (and folders within them), within size/depth limits; unsent drafts in
+  a moved tree need the human's confirmation. See `docs/FOLDERS.md`.
 - NEVER ALLOWED: send, delete, change rules, edit received mail or anything outside the review folder, use Bcc,
-  add or change attachments (the opt-in `..._ALLOW_FORWARD_ATTACHMENTS` only lets Outlook's own forward carry the original's), create/delete folders, save attachments. No code path for these may exist.
+  add or change attachments (the opt-in `..._ALLOW_FORWARD_ATTACHMENTS` only lets Outlook's own forward carry the original's), delete or rename folders, create/move a folder outside the two working folders, save attachments. No code path for these may exist.
 - Mail may not be moved or copied into Deleted Items, Junk, Outbox, Drafts (or inside them).
   "To delete" mail goes to a holding folder (default `_ToDelete`) which the human empties.
 
@@ -34,6 +37,8 @@ needs the project owner's explicit agreement, plus updated `docs/SAFETY.md` and 
 | `src/outlook_inbox_triage/review_guard.py` | "Is this allowed" decisions for the review folder: folder, item, recipients, text, HTML sanitizer. |
 | `src/outlook_inbox_triage/outlook.py` | Outlook's object model for **reading/finding**: mailboxes/folders/items, search filters, summaries. |
 | `src/outlook_inbox_triage/drafts.py` | The ONLY file that creates or edits message content, only inside the review folder. **No policy in it**: it asks `review_guard`. |
+| `src/outlook_inbox_triage/folder_guard.py` | "Is this allowed" decisions for folder create/move: the sandbox (delete + review folders), names, limits, unsent check. |
+| `src/outlook_inbox_triage/folders.py` | The ONLY file that calls `Folders.Add` / `MoveTo`. **No policy in it**: it asks `folder_guard`. |
 | `src/outlook_inbox_triage/actions.py` | move / copy / set categories. Calls `guard` before touching anything. |
 | `src/outlook_inbox_triage/stats.py` | SQLite statistics, read-only query, CSV export/import. No Outlook code. |
 | `src/outlook_inbox_triage/comworker.py` | Runs all Outlook calls on one thread. |
@@ -55,7 +60,7 @@ needs the project owner's explicit agreement, plus updated `docs/SAFETY.md` and 
    so its refusals are logged.
 9. Only `drafts.py` may write message content (subject, body, recipients, reply/forward/new item), and HTML only via
    `review_guard.sanitize_html` / `escape_text`. Allow/deny decisions live in `guard.py` and `review_guard.py`,
-   never in `drafts.py`, `server.py` or `actions.py`. Never add Bcc, attachments, `Send`, `Delete`, `Display`.
+   never in `drafts.py`, `server.py` or `actions.py`. Only `folders.py` may create or move folders. Never add Bcc, attachments, `Send`, `Delete`, `Display`, folder delete or rename.
 
 ## Gotchas worth knowing
 - An item's `EntryID` **changes when it moves**. Always use the `new_entry_id` a move returns.
@@ -68,7 +73,7 @@ needs the project owner's explicit agreement, plus updated `docs/SAFETY.md` and 
   need the SMTP property in sender searches.
 - Real Outlook takes about 1-2 seconds per move or copy; `apply_plan` / `apply_to_matching` scale their timeout.
 - Tests clear every `OUTLOOK_INBOX_TRIAGE_*` variable (`tests/conftest.py`) and a fake-Outlook spy fails any test
-  where `Send`/`Delete`/`Remove`/`Display` is called. The review tools are not on the module-level server in tests;
-  use `server.register_review_tools(fresh_server, server.app)`.
+  where `Send`/`Delete`/`Remove`/`Display` is called. The review and folder tools are not on the module-level server in tests;
+  use `server.register_review_tools(fresh_server, server.app)` / `server.register_folder_tools(...)`.
 - After changing server code, the user must reconnect the MCP server (`/mcp`) before live tests use it.
 - Windows + Git Bash: use `.venv/Scripts/python.exe`.

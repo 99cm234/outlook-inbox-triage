@@ -130,3 +130,9 @@ of `links` in the text. It never repeats the body.
   The log is a local file that rotates at 2 MB (5 backups, about 12 MB of history).
 - The `events` table of the statistics database gets one row per draft (`review_create`, `review_reply`,
   `review_forward`, `review_edit`). See [STATS-DATABASE.md](STATS-DATABASE.md).
+
+## Sub-folders of the review folder
+
+If the folder tools are on (see [FOLDERS.md](FOLDERS.md)), `_ToReview` may also contain sub-folders that group
+**sorted received mail** for you to review. Only items directly in `_ToReview` can be edited by `review_edit`
+(received mail and anything in a sub-folder are refused, as before).

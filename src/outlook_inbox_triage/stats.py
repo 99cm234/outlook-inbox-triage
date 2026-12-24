@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
     run_id INTEGER,
     mailbox TEXT NOT NULL,
     message_key TEXT,
-    action TEXT NOT NULL,          -- move | copy | categorize | review_create | review_reply | review_reply_all | review_forward | review_edit
+    action TEXT NOT NULL,          -- move | copy | categorize | review_create | review_reply | review_reply_all | review_forward | review_edit | folder_create | folder_move
     from_folder TEXT,
     to_folder TEXT,
     detail TEXT

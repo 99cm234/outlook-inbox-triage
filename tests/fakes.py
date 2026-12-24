@@ -12,6 +12,8 @@ _ids = itertools.count(1)
 
 # Spy: every call the project promises never to make lands here. Tests assert it stays empty.
 FORBIDDEN_CALLS: list[str] = []
+ADDED_FOLDERS: list = []     # folders made through Folders.Add, so tests can prove a refusal made none
+MOVED_FOLDERS: list = []     # folders moved through MoveTo
 
 _PR_SMTP = "http://schemas.microsoft.com/mapi/proptag/0x39FE001E"
 
@@ -24,6 +26,22 @@ class _CountList(list):
     @property
     def Count(self):
         return len(self)
+
+
+class _FolderList(_CountList):
+    """`folder.Folders`: a list of subfolders that also has Outlook's Add (this is the only way tests make folders)."""
+
+    def __init__(self, owner, hide=()):
+        super().__init__(f for f in owner._folders if f not in hide)
+        self._owner = owner
+
+    def Add(self, name, kind=None):
+        if any(f.Name.lower() == name.lower() for f in self._owner._folders):
+            raise RuntimeError("a folder with that name already exists")
+        f = FakeFolder(name, self._owner, self._owner.Store)
+        f.DefaultItemType = 0 if kind == 6 else 99
+        ADDED_FOLDERS.append(f)
+        return f
 
 
 class FakePropertyAccessor:
@@ -271,13 +289,17 @@ class FakeFolder:
         self._folders: list[FakeFolder] = []
         self._items: list = []
         self.DefaultItemType = 0     # 0 = mail folder
+        self.fail_move = False
+        self.stale_listing = False
         self.last_items = None
         if isinstance(parent, FakeFolder):
             parent._folders.append(self)
 
     @property
     def Folders(self):
-        return _CountList(self._folders)
+        if self.stale_listing:      # seen live: right after MoveTo the destination's list does not show the arrival yet
+            return _FolderList(self, hide=MOVED_FOLDERS)
+        return _FolderList(self)
 
     @property
     def Items(self):
@@ -299,6 +321,16 @@ class FakeFolder:
 
     def Delete(self):
         FORBIDDEN_CALLS.append("Folder.Delete")
+
+    def MoveTo(self, target):
+        """Like Outlook: moves the folder with everything in it, returns nothing. Its EntryID changes (conservative)."""
+        if self.fail_move:
+            raise RuntimeError("Outlook refused the folder move")
+        self.Parent._folders.remove(self)
+        target._folders.append(self)
+        self.Parent = target
+        self.EntryID = _eid("folder")
+        MOVED_FOLDERS.append(self)
 
 
 class FakeStore:

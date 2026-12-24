@@ -13,6 +13,7 @@ Claude, using this server, **can**:
 | Copy mail into another folder | Same restrictions. |
 | Add / replace / remove category labels | Colored labels in Outlook. |
 | Keep statistics on its own computer | A local file; see [STATS-DATABASE.md](STATS-DATABASE.md). |
+| **Only if you switch it on:** create and move **folders**, only inside `_ToReview` / `_ToDelete` and within limits | Off by default. See [FOLDERS.md](FOLDERS.md). |
 | **Only if you switch it on:** create and edit **unsent** emails (new, reply, forward) in your review folder `_ToReview` | Off by default. You read each item and send it yourself. See [REVIEW-FOLDER.md](REVIEW-FOLDER.md). |
 
 Claude **cannot**, no matter what it is asked:
@@ -23,7 +24,7 @@ Claude **cannot**, no matter what it is asked:
 - edit a received message, or edit anything outside `_ToReview`
 - use Bcc, or add or change attachments (if you turn on `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS`, a
   forward carries the original's attachments, as Outlook's own forward does; off by default)
-- create or delete folders
+- delete or rename folders, or create or move one anywhere except inside `_ToReview` / `_ToDelete` (and only if you switch the folder tools on)
 - save or open attachments
 - touch your calendar, contacts, or tasks
 
@@ -36,6 +37,7 @@ Claude **cannot**, no matter what it is asked:
    (send, delete, rules, Bcc, attachments, start-Outlook…) and for any new tool. If one appears, the tests fail.
    Commands that write message text (reply, forward, new item, subject/body/recipients) are allowed in **one
    file only**, `drafts.py`, and only the four `review_*` tools may have names that suggest writing mail.
+   Creating or moving a folder is allowed in **one file only**, `folders.py`, and only `create_folder` / `move_folder` may have such names.
 3. **Destination blocklist** (`src/outlook_inbox_triage/guard.py`): mail cannot be moved or copied into Deleted
    Items, Junk, Outbox, Drafts, or any folder inside them. This is checked by the folder's real identity,
    so renamed folders stay blocked. Non-English Outlook is untested (see [DESIGN.md](DESIGN.md)).
@@ -68,6 +70,19 @@ Full details: [REVIEW-FOLDER.md](REVIEW-FOLDER.md). In short:
   recipient argument at all: Outlook works it out, and the result is checked before saving.
 - HTML that Claude writes is rebuilt from an allow-list: no images, scripts, styles or forms, and only safe links.
 - Off by default (`OUTLOOK_INBOX_TRIAGE_REVIEW_ENABLED`); when off, the tools do not exist.
+
+## How the folder tools work (only if switched on)
+
+Full details: [FOLDERS.md](FOLDERS.md). In short:
+
+- Claude may create and move folders **only inside** `_ToReview` and `_ToDelete` (and folders within them). Those
+  two folders themselves, and everything else (Inbox, Sent, Deleted Items, Junk, Outbox, Drafts, mailbox top), are out.
+- Rules live in `src/outlook_inbox_triage/folder_guard.py`; the code that touches Outlook is `folders.py` and has no
+  rules. Everything is checked **before** Outlook is touched.
+- Limits: 3 levels deep, 30 folders per folder, a move carries at most 200 messages and 5 sub-folders (settings).
+- A folder holding **unsent drafts** is moved only after Claude has asked you and repeats the call with `confirm_unsent=true`.
+- No delete, no rename: empty folders left over are yours to remove.
+- Off by default (`OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED`); when off, the tools do not exist.
 
 ## Honest limits
 

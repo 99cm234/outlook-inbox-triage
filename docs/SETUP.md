@@ -127,9 +127,12 @@ Set these in the `env` block of the registration.
 | `OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_RECIPIENTS` | `10` | Most different To + Cc addresses on one draft |
 | `OUTLOOK_INBOX_TRIAGE_REVIEW_MAX_BODY` | `20000` | Most characters of text Claude may supply in one call |
 | `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOWED_DOMAINS` | *(empty = any)* | Comma-separated domains; if set, every draft recipient must be in one |
+| `OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED` | `false` | Switches on `create_folder` / `move_folder`, which work only inside `_ToDelete` and `_ToReview`. Off by default. |
+| `OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_DEPTH` / `_MAX_CHILDREN` | `3` / `30` | Levels below the working folders; sub-folders in one folder |
+| `OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_MOVE_ITEMS` / `_MAX_MOVE_SUBFOLDERS` | `200` / `5` | Most messages / sub-folders one folder move may carry |
 | `OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS` | `false` | Let `review_forward` forward messages that have attachments (they travel with the forward) |
 
-The six `REVIEW_` settings are explained, with the reasons for each default, in [REVIEW-FOLDER.md](REVIEW-FOLDER.md).
+The six `REVIEW_` settings are explained, with the reasons for each default, in [REVIEW-FOLDER.md](REVIEW-FOLDER.md); the `FOLDERS_` ones in [FOLDERS.md](FOLDERS.md).
 A bad value (for example `REVIEW_ENABLED=maybe`, or a non-number for a limit) stops the server from starting and names the setting.
 
 These names were `OUTLOOK_TRIAGE_*` before the project was renamed to outlook-inbox-triage. The server refuses to start while an old name is set, and says which new name to use. The statistics database and the activity log keep their old locations, so existing data is not lost.

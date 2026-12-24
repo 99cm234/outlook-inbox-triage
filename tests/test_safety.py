@@ -3,7 +3,8 @@
 Do not 'fix' a failure by editing the list. First ask: is this change really safe,
 and has the project owner agreed? Then update docs/SAFETY.md and this test together.
 
-The one carve-out: drafts.py (and only drafts.py) may compose unsent mail in the review folder.
+Two carve-outs: drafts.py (and only drafts.py) may compose unsent mail in the review folder, and
+folders.py (and only folders.py) may create and move folders inside the delete and review folders.
 """
 import re
 from pathlib import Path
@@ -15,7 +16,8 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "outlook_inbox_triage"
 FORBIDDEN_EVERYWHERE = [
     r"\.Send\s*\(", r"\.Delete\s*\(", r"\.Remove\s*\(",
     r"\.Rules\b", r"CreateItem", r"\.Display\s*\(", r"SaveAs", r"\.SaveAsFile", r"ClearConversationIndex",
-    r"EmptyFolder", r"\.Folders\.Add", r"\.Folders\.Remove", r"\.PermanentlyDelete", r"\.MarkAsTask",
+    r"EmptyFolder", r"\.Folders\.Remove", r"\.Name\s*=(?!=)",   # no folder delete, no rename
+     r"\.PermanentlyDelete", r"\.MarkAsTask",
     r"\.Attachments\.Add", r"\.Attachments\.Remove",
     r"(?i)\.bcc\s*=(?!=)",       # Bcc is never written, anywhere
     r"\.Type\s*=(?!=)",          # a recipient's type is never changed (that is how Bcc would be made)
@@ -31,13 +33,18 @@ COMPOSE_ONLY_IN_DRAFTS = [
 ]
 COMPOSE_FILES = {"drafts.py"}
 
+# Creating and moving folders: allowed ONLY in folders.py (which has no rules; folder_guard.py decides).
+FOLDER_ONLY_IN_FOLDERS = [r"\.Folders\.Add", r"\.MoveTo\b"]
+FOLDER_FILES = {"folders.py"}
+
 # Properties assigned on Outlook items: only categories anywhere; drafts.py may also write message content.
 ALLOWED_ASSIGNMENTS = {"Categories"}
 DRAFTS_ASSIGNMENTS = {"Subject", "Body", "HTMLBody", "BodyFormat", "To", "CC"}
 
 # The only tools whose names may suggest writing mail.
 REVIEW_TOOL_NAMES = {"review_create", "review_reply", "review_forward", "review_edit"}
-BANNED_NAME_PARTS = ("send", "delete", "remove", "forward", "reply", "rule", "draft", "empty", "purge", "create_folder")
+FOLDER_TOOL_NAMES = {"create_folder", "move_folder"}
+BANNED_NAME_PARTS = ("send", "delete", "remove", "forward", "reply", "rule", "draft", "empty", "purge", "create_folder", "move_folder", "rename")
 
 
 def source_files():
@@ -69,6 +76,32 @@ def test_compose_calls_exist_only_in_drafts_py():
                 if re.search(pat, code):
                     hits.append(f"{f.name}:{n}: {line.strip()}")
     assert not hits, "Only drafts.py may compose mail:\n" + "\n".join(hits)
+
+
+def test_folder_calls_exist_only_in_folders_py():
+    hits = []
+    for f in source_files():
+        if f.name in FOLDER_FILES:
+            continue
+        for n, line, code in code_lines(f):
+            for pat in FOLDER_ONLY_IN_FOLDERS:
+                if re.search(pat, code):
+                    hits.append(f"{f.name}:{n}: {line.strip()}")
+    assert not hits, "Only folders.py may create or move folders:\n" + "\n".join(hits)
+
+
+def test_the_folder_tripwire_is_not_vacuous():
+    text = (SRC / "folders.py").read_text(encoding="utf-8")
+    for pat in FOLDER_ONLY_IN_FOLDERS:
+        assert re.search(pat, text), f"folders.py no longer matches {pat!r}: update this test and docs/SAFETY.md"
+
+
+def test_folders_py_assigns_no_outlook_properties_and_has_no_rules_of_its_own():
+    pattern = re.compile(r"\w\.([A-Z][A-Za-z]*)\s*=(?!=)")
+    for _, _, code in code_lines(SRC / "folders.py"):
+        assert not pattern.search(code), code
+    # policy lives in folder_guard.py: folders.py must not read config limits itself
+    assert "config.folders_max" not in (SRC / "folders.py").read_text(encoding="utf-8")
 
 
 def test_the_compose_tripwire_is_not_vacuous():
@@ -110,7 +143,7 @@ def test_tool_names_do_not_suggest_dangerous_actions():
 
     from outlook_inbox_triage import server
     for t in asyncio.run(server.mcp.list_tools()):
-        if t.name in REVIEW_TOOL_NAMES:
+        if t.name in REVIEW_TOOL_NAMES or t.name in FOLDER_TOOL_NAMES:
             continue
         assert not any(b in t.name for b in BANNED_NAME_PARTS), t.name
 
@@ -127,3 +160,17 @@ def test_review_tools_are_exactly_the_four_expected_names():
     names = {t.name for t in asyncio.run(fresh.list_tools())}
     assert names == REVIEW_TOOL_NAMES
     assert REVIEW_TOOL_NAMES == set(server.REVIEW_TOOLS)
+
+
+def test_folder_tools_are_exactly_the_two_expected_names():
+    import asyncio
+
+    from outlook_inbox_triage import server
+    from outlook_inbox_triage.config import Config
+    fresh = server._Server("t")
+    a = server.App()
+    a.config = Config(folders_enabled=True)
+    server.register_folder_tools(fresh, a)
+    names = {t.name for t in asyncio.run(fresh.list_tools())}
+    assert names == FOLDER_TOOL_NAMES
+    assert FOLDER_TOOL_NAMES == set(server.FOLDER_TOOLS)

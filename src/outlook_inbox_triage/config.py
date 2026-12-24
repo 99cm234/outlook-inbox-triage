@@ -41,6 +41,14 @@ class Config:
     # Forwarding a message that has attachments carries them along (Outlook's own forward; this server adds none).
     # Refused unless you turn this on.
     review_allow_forward_attachments: bool = False
+    # ---- sandboxed folder tools (see docs/FOLDERS.md) ----
+    # Off switch. While False, create_folder / move_folder do not exist and folders.py refuses to run.
+    folders_enabled: bool = False
+    # Limits (the folders Claude may touch are only the delete folder, the review folder, and what is inside them).
+    folders_max_depth: int = 3            # levels below the delete/review folder
+    folders_max_children: int = 30        # subfolders directly inside one folder
+    folders_max_move_items: int = 200     # messages in a folder (and its subfolders) that one move may carry
+    folders_max_move_subfolders: int = 5  # subfolders inside the folder being moved
 
 
 def _int_setting(env, name: str, default: int, minimum: int = 1) -> int:
@@ -109,4 +117,11 @@ def load_config(env: dict | None = None) -> Config:
         review_allowed_domains=_domains_setting(env, "OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOWED_DOMAINS"),
         review_allow_forward_attachments=_bool_setting(
             env, "OUTLOOK_INBOX_TRIAGE_REVIEW_ALLOW_FORWARD_ATTACHMENTS", base.review_allow_forward_attachments),
+        folders_enabled=_bool_setting(env, "OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED", base.folders_enabled),
+        folders_max_depth=_int_setting(env, "OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_DEPTH", base.folders_max_depth),
+        folders_max_children=_int_setting(env, "OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_CHILDREN", base.folders_max_children),
+        folders_max_move_items=_int_setting(
+            env, "OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_MOVE_ITEMS", base.folders_max_move_items),
+        folders_max_move_subfolders=_int_setting(
+            env, "OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_MOVE_SUBFOLDERS", base.folders_max_move_subfolders),
     )

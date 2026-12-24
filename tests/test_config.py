@@ -64,3 +64,12 @@ def test_forward_attachments_flag_defaults_off_and_parses():
 def test_bad_settings_are_plain_startup_errors_naming_the_setting(name, value):
     with pytest.raises(TriageError, match=name):
         load_config({name: value})
+
+
+def test_folder_settings():
+    from outlook_inbox_triage.config import load_config
+    c = load_config({})
+    assert c.folders_enabled is False and (c.folders_max_depth, c.folders_max_children) == (3, 30)
+    assert (c.folders_max_move_items, c.folders_max_move_subfolders) == (200, 5)
+    c = load_config({"OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED": "true", "OUTLOOK_INBOX_TRIAGE_FOLDERS_MAX_MOVE_ITEMS": "50"})
+    assert c.folders_enabled is True and c.folders_max_move_items == 50

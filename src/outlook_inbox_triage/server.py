@@ -5,7 +5,9 @@ grouped below. There is deliberately NO tool to send, delete, or touch rules,
 and tests/test_safety.py fails if one ever appears. The only tools that write
 email text are the four review_* tools (registered only when the review folder
 feature is switched on); they work only inside the review folder, see
-docs/REVIEW-FOLDER.md.
+docs/REVIEW-FOLDER.md. The only tools that create or move folders are create_folder and move_folder
+(registered only when the folder feature is switched on); they work only inside the delete and review
+folders, see docs/FOLDERS.md.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ try:  # the MCP library renamed its server class in version 2
 except ImportError:  # pragma: no cover
     from mcp.server.fastmcp import FastMCP as _Server
 
-from outlook_inbox_triage import actions, drafts, review_guard, stats
+from outlook_inbox_triage import actions, drafts, folders, review_guard, stats
 from outlook_inbox_triage.comworker import ComWorker
 from outlook_inbox_triage.config import Config, load_config
 from outlook_inbox_triage.errors import TriageError
@@ -57,8 +59,17 @@ After every review_* call, tell the user the recipients, subject and folder from
 """
 
 
+_INSTRUCTIONS_FOLDERS = """\
+create_folder and move_folder make and rearrange folders ONLY inside the delete folder and the review folder
+(and folders within them), to group sorted mail for the user to review. They cannot delete or rename folders.
+Propose new folders to the user first. If move_folder says a folder holds unsent drafts, ask the user before
+repeating it with confirm_unsent=true.
+"""
+
+
 def _instructions(config: Config) -> str:
-    return _INSTRUCTIONS_BASE + (_INSTRUCTIONS_REVIEW if config.review_enabled else "")
+    return (_INSTRUCTIONS_BASE + (_INSTRUCTIONS_REVIEW if config.review_enabled else "")
+            + (_INSTRUCTIONS_FOLDERS if config.folders_enabled else ""))
 
 
 class App:
@@ -646,6 +657,85 @@ def register_review_tools_if_enabled(mcp_server, a: App) -> None:
         register_review_tools(mcp_server, a)
 
 
+# --------------------------------------------------------------------------
+# FOLDER tools (only exist when OUTLOOK_INBOX_TRIAGE_FOLDERS_ENABLED is true; see docs/FOLDERS.md)
+# --------------------------------------------------------------------------
+
+FOLDER_TOOLS = ("create_folder", "move_folder")
+
+_FOLDER_NOTE = (
+    "Works ONLY inside the delete folder, the review folder and the folders within them (never anywhere else). "
+    "Cannot delete or rename folders. Use full paths like '_ToReview/Invoices' (bare names can be ambiguous). "
+    "Propose new folders to the user and wait for approval first. Afterwards tell the user the path from the result."
+)
+
+
+def _with_folder_note(fn):
+    fn.__doc__ = (fn.__doc__ or "").rstrip() + "\n\n" + _FOLDER_NOTE
+    return fn
+
+
+def _log_folder(a: "App", store, res: dict, run_id: int) -> dict:
+    """Log one successful folder action (activity.log + events table). Folder names only, never message text."""
+    action = res["action"]
+    if res.get("moved") is False:
+        return res                                           # a no-op is not logged
+    if action == "folder_create":
+        log.info("%s %s", action, res["path"])
+        from_folder, to_folder, detail = res.get("parent"), res.get("path"), f"depth={res['depth']}"
+    else:
+        log.info("%s %s -> %s (messages=%s unsent=%s)", action, res["from_path"], res["to_path"],
+                 res["messages_carried"], res["unsent_items_carried"])
+        from_folder, to_folder = res["from_path"], res["to_path"]
+        detail = (f"messages={res['messages_carried']}; subfolders={res['subfolders_carried']}; "
+                  f"unsent={res['unsent_items_carried']}")
+    try:
+        with a.db() as conn:
+            stats.record_review_event(conn, _mailbox_label(store), run_id or None, action, to_folder,
+                                      from_folder=from_folder, detail=detail)
+    except (sqlite3.Error, OSError, TriageError) as e:
+        res = {**res, "stats_warning": f"The folder WAS changed, but recording it in the stats database failed: {e}"}
+    return res
+
+
+def register_folder_tools(mcp_server, a: App) -> None:
+    """Attach create_folder and move_folder to `mcp_server`. This is the only place folder tools are created."""
+
+    @mcp_server.tool()
+    @_with_folder_note
+    async def create_folder(mailbox: str, parent: str, name: str, run_id: int = 0) -> str:
+        """Create one new mail folder named `name` inside `parent` (e.g. parent '_ToReview', name 'Invoices').
+
+        """
+        def work():
+            s = a.session()
+            store = _store(s, mailbox, a)
+            return _log_folder(a, store, folders.create_folder(s, store, a.config, parent, name), run_id)
+        return await _run("create_folder", work, mailbox=mailbox, context=f"parent={parent} name={name}", a=a)
+
+    @mcp_server.tool()
+    @_with_folder_note
+    async def move_folder(mailbox: str, folder: str, new_parent: str, confirm_unsent: bool = False,
+                          run_id: int = 0) -> str:
+        """Move a folder, with its messages and subfolders, into `new_parent` (a working folder or inside one).
+
+        Refused if it carries more messages or subfolders than the limits allow. If it holds unsent drafts the
+        call is refused and says so: show that to the user and set confirm_unsent=true only after they agree.
+        """
+        def work():
+            s = a.session()
+            store = _store(s, mailbox, a)
+            res = folders.move_folder(s, store, a.config, folder, new_parent, confirm_unsent)
+            return _log_folder(a, store, res, run_id)
+        return await _run("move_folder", work, mailbox=mailbox, context=f"folder={folder} to={new_parent}", a=a,
+                          timeout=60)
+
+
+def register_folder_tools_if_enabled(mcp_server, a: App) -> None:
+    if a.config.folders_enabled:
+        register_folder_tools(mcp_server, a)
+
+
 def _count(value) -> int:
     """How many addresses were asked for (log context only; real validation is in review_guard)."""
     if not value:
@@ -655,6 +745,7 @@ def _count(value) -> int:
 
 
 register_review_tools_if_enabled(mcp, app)
+register_folder_tools_if_enabled(mcp, app)
 
 
 # --------------------------------------------------------------------------
